@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Helper — DashCast prototype</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --bg: #0b1220; --card: rgba(255,255,255,.07); --line: rgba(255,255,255,.16);
+    --text: #eef3fa; --muted: #a9b8cc; --accent: #e62117; --accent2: #2f7cf6;
+    --good: #35c46a; --radius: 16px;
+  }
+  html, body { margin: 0; }
+  body { background: radial-gradient(130% 90% at 50% 0%, #1d2f4d 0%, var(--bg) 62%);
+    color: var(--text); min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 14px 14px 48px; }
+  h1 { font-size: 24px; margin: 8px 2px 2px; font-weight: 750; }
+  h2 { font-size: 17px; margin: 0 0 10px; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 2px 14px; }
+  section { background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px; margin: 0 0 14px;
+    backdrop-filter: blur(8px); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grow { flex: 1 1 180px; min-width: 0; }
+  input[type="text"], input[type="search"], select {
+    width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(0,0,0,.32); color: var(--text);
+    font-size: 16px; }
+  input::placeholder { color: #7e90a9; }
+  label.field { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px 2px; }
+  .fieldWrap { flex: 1 1 150px; min-width: 0; }
+  button { min-height: 44px; padding: 10px 16px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--line); background: rgba(255,255,255,.10); color: var(--text);
+    font-size: 15px; font-weight: 600; white-space: nowrap; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+  button.blue { background: var(--accent2); border-color: transparent; color: #fff; }
+  button.ghost { background: transparent; }
+  button.small { min-height: 40px; padding: 7px 12px; font-size: 14px; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { font-size: 14px; line-height: 1.5; color: var(--muted); margin-top: 10px;
+    overflow-wrap: break-word; }
+  #status b { color: var(--text); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    background: #77879c; margin-right: 7px; vertical-align: baseline; }
+  .dot.on { background: var(--good); }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px;
+    color: var(--muted); min-height: 44px; cursor: pointer; }
+  .check input { width: 20px; height: 20px; accent-color: var(--accent2); }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+  .chip { min-height: 36px; padding: 6px 13px; border-radius: 999px; font-size: 14px;
+    background: rgba(255,255,255,.08); }
+  .chip.sel { background: var(--accent2); border-color: transparent; color: #fff; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px; margin-top: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: rgba(0,0,0,.26); display: flex; flex-direction: column; }
+  .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+  .cardBody { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .cardTitle { font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: break-word; }
+  .meta { font-size: 13px; color: var(--muted); line-height: 1.45; overflow-wrap: break-word; }
+  .cardBtns { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; }
+  .cardBtns button { flex: 1 1 auto; }
+  ol#queueList { margin: 0; padding: 0; list-style: none; counter-reset: q; }
+  ol#queueList li { display: flex; gap: 10px; align-items: center; padding: 9px 10px;
+    border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px;
+    background: rgba(0,0,0,.24); }
+  ol#queueList li.now { border-color: var(--good); }
+  .qNum { font-weight: 750; color: var(--muted); min-width: 1.6em; text-align: right; }
+  .qTitle { flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.35;
+    overflow-wrap: break-word; }
+  .qBtns { display: flex; gap: 6px; flex: 0 0 auto; }
+  .qBtns button { min-height: 40px; min-width: 42px; padding: 6px 10px; font-size: 15px; }
+  .empty { color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.55; margin-top: 10px; }
+  @media (max-width: 560px) {
+    .cards { grid-template-columns: 1fr; }
+    h1 { font-size: 21px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>YouTube Helper</h1>
+  <p class="sub">Free DashCast prototype — bookmarks, folders, tags and a queue,
+     cast to your Nest Hub / Chromecast with no US$5 registration.
+     Open this page in <b>Chrome</b> on the same Wi-Fi as the screen.</p>
+
+  <section aria-label="Cast">
+    <h2>Cast</h2>
+    <div class="row">
+      <button id="castQueueBtn" class="primary" type="button">Cast queue</button>
+      <button id="nextBtn" type="button" disabled>Next</button>
+      <button id="stopBtn" type="button" disabled>Stop</button>
+      <button id="weatherBtn" class="blue" type="button">Cast Weather</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label class="check"><input type="checkbox" id="loopChk"> Loop queue</label>
+      <label class="check"><input type="checkbox" id="forceChk"> Force display</label>
+    </div>
+    <div id="status"><span class="dot" id="castDot"></span><span id="statusText">Checking for Cast…</span></div>
+    <p class="note">Try normal first. If the screen stays black or silent, stop the cast,
+       tick <b>Force display</b> and cast again — that hands the whole screen to the player page,
+       but then <b>Next</b> cannot reach it (stop and re-cast instead).</p>
+  </section>
+
+  <section aria-label="Queue">
+    <h2>Queue <span id="queueCount" class="meta"></span></h2>
+    <ol id="queueList"></ol>
+    <p class="empty" id="queueEmpty">Queue is empty. Tap <b>+ Queue</b> on a bookmark below,
+       or <b>Play</b> to cast just that one.</p>
+    <div class="row" style="margin-top:10px">
+      <button id="previewBtn" type="button">Preview here</button>
+      <button id="clearQueueBtn" class="ghost" type="button">Clear queue</button>
+    </div>
+  </section>
+
+  <section aria-label="Add bookmark">
+    <h2>Add bookmark</h2>
+    <div class="row">
+      <div class="fieldWrap" style="flex:2 1 260px">
+        <label class="field" for="urlInput">YouTube link or video ID</label>
+        <input type="text" id="urlInput" placeholder="Paste a YouTube link…" autocomplete="off">
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="fieldWrap">
+        <label class="field" for="folderInput">Folder</label>
+        <input type="text" id="folderInput" list="folderList" placeholder="e.g. Music" autocomplete="off">
+        <datalist id="folderList"></datalist>
+      </div>
+      <div class="fieldWrap">
+        <label class="field" for="tagsInput">Tags (comma separated)</label>
+        <input type="text" id="tagsInput" placeholder="e.g. live, cantonese" autocomplete="off">
+      </div>
+      <button id="addBtn" class="blue" type="button">Add</button>
+    </div>
+    <p class="note">Playlists are not supported in this prototype yet — add videos one by one.
+       Bookmarks are saved in this browser on this device only; use Export / Import below
+       to move them between phone and PC.</p>
+  </section>
+
+  <section aria-label="Bookmarks">
+    <h2>Bookmarks</h2>
+    <div class="row">
+      <div class="fieldWrap" style="flex:2 1 200px">
+        <input type="search" id="searchInput" placeholder="Search title, folder, tag…">
+      </div>
+      <div class="fieldWrap" style="flex:1 1 150px">
+        <select id="folderFilter" aria-label="Folder filter"></select>
+      </div>
+    </div>
+    <div class="chips" id="tagChips"></div>
+    <div class="cards" id="cards"></div>
+    <p class="empty" id="noCards" style="display:none;margin-top:12px">No bookmarks match.</p>
+  </section>
+
+  <section aria-label="Backup">
+    <h2>Backup</h2>
+    <div class="row">
+      <button id="exportBtn" type="button">Export bookmarks</button>
+      <button id="importBtn" type="button">Import bookmarks</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </div>
+    <p class="note">Prototype limits: phone control is cast / next-by-reload / stop only —
+       no pause, seek or volume from here yet (the screen's own volume still works).
+       Those come with the proper registered receiver.</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+var DASHCAST_APP_ID = "84912283";
+var DASHCAST_NS = "urn:x-cast:com.madmod.dashcast";
+var WEATHER_URL = "https://fishsiruk.github.io/Weather/";
+var STORE_KEY = "ytHelperDashcastV1";
+var MAX_QUEUE = 50;
+
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+/* ---------- state ---------- */
+var state = loadState();
+var castReady = false, castSession = null, lastForce = false;
+var sentQueue = null, sentIndex = 0; /* what is on the screen now */
+var activeTag = "";
+
+function seedBookmarks() {
+  return [
+    { id: "seed1", videoId: "aqz-KE-bpKQ", title: "Big Buck Bunny (test video)", folder: "Test", tags: ["test"] },
+    { id: "seed2", videoId: "jNQXAC9IVRw", title: "Me at the zoo (first YouTube video)", folder: "Test", tags: ["test"] },
+    { id: "seed3", videoId: "dQw4w9WgXcQ", title: "Rick Astley — Never Gonna Give You Up", folder: "Test", tags: ["test", "music"] }
+  ];
+}
+function loadState() {
+  try {
+    var raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      var s = JSON.parse(raw);
+      if (s && Array.isArray(s.bookmarks) && Array.isArray(s.queue)) return s;
+    }
+  } catch (e) {}
+  return { bookmarks: seedBookmarks(), queue: [] };
+}
+function saveState() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+function uid() { return "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/* ---------- YouTube link parsing ---------- */
+function parseVideoId(text) {
+  if (!text) return null;
+  text = text.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  var m = text.match(/(?:youtube\.com\/(?:watch\?[^#]*[?&]?v=|shorts\/|live\/|embed\/|v\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+function fetchTitle(videoId, done) {
+  var url = "https://www.youtube.com/oembed?url=" +
+    encodeURIComponent("https://www.youtube.com/watch?v=" + videoId) + "&format=json";
+  fetch(url).then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { done(j && j.title ? j.title : null); })
+    .catch(function () { done(null); });
+}
+
+/* ---------- receiver URL ---------- */
+function receiverUrl(items, start, loop) {
+  var payload = {
+    items: items.slice(0, MAX_QUEUE).map(function (it) {
+      return { id: it.videoId, title: String(it.title || it.videoId).slice(0, 80) };
+    }),
+    start: start || 0,
+    loop: !!loop
+  };
+  var json = JSON.stringify(payload);
+  var b64 = btoa(unescape(encodeURIComponent(json)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return new URL("receiver.html#q=" + b64, location.href).href;
+}
+
+/* ---------- status ---------- */
+function setStatus(html, on) {
+  $("statusText").innerHTML = html;
+  $("castDot").className = "dot" + (on ? " on" : "");
+  $("nextBtn").disabled = !(castSession && sentQueue && !lastForce);
+  $("stopBtn").disabled = !castSession;
+}
+
+/* ---------- Cast sender ---------- */
+window["__onGCastApiAvailable"] = function (isAvailable) {
+  if (!isAvailable || !window.cast || !cast.framework) {
+    setStatus("Cast is not available in this browser. Use <b>Chrome</b> on phone or PC, " +
+      "on the same Wi-Fi as the Nest Hub / Chromecast. Preview here still works.", false);
+    return;
+  }
+  var ctx = cast.framework.CastContext.getInstance();
+  ctx.setOptions({
+    receiverApplicationId: DASHCAST_APP_ID,
+    autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
+    language: "en-GB"
+  });
+  castReady = true;
+  ctx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, function (e) {
+    var S = cast.framework.SessionState;
+    if (e.sessionState === S.SESSION_STARTED || e.sessionState === S.SESSION_RESUMED) {
+      castSession = ctx.getCurrentSession();
+      var name = castSession ? castSession.getCastDevice().friendlyName : "screen";
+      setStatus("Connected to <b>" + esc(name) + "</b>.", true);
+    } else if (e.sessionState === S.SESSION_ENDED) {
+      castSession = null; sentQueue = null;
+      setStatus("Cast stopped. Ready to cast again.", false);
+      renderQueue();
+    }
+  });
+  setStatus("Ready. Build a queue, then tap <b>Cast queue</b> and choose your screen.", false);
+};
+
+function castUrl(url, label) {
+  if (location.protocol === "file:") {
+    setStatus("This page is opened as a local file, so the screen cannot reach the player page. " +
+      "Upload both files to GitHub Pages first (see README), then open the https address.", false);
+    return Promise.reject(new Error("file protocol"));
+  }
+  if (!castReady) {
+    setStatus("Cast is not ready here. Use <b>Chrome</b> on the same Wi-Fi as the screen.", false);
+    return Promise.reject(new Error("no cast"));
+  }
+  var ctx = cast.framework.CastContext.getInstance();
+  var force = $("forceChk").checked;
+  var send = function () {
+    castSession = ctx.getCurrentSession();
+    if (!castSession) throw new Error("no session");
+    return castSession.sendMessage(DASHCAST_NS, {
+      url: url, force: force, reload: false, reload_time: 0
+    }).then(function () {
+      lastForce = force;
+      var name = castSession.getCastDevice().friendlyName;
+      setStatus("Casting " + label + " to <b>" + esc(name) + "</b>" +
+        (force ? " (force display — stop and re-cast to change)" : "") + ".", true);
+    });
+  };
+  var p = ctx.getCurrentSession() ? Promise.resolve() : ctx.requestSession();
+  return p.then(send).catch(function (err) {
+    var code = err && (err.code || err.message) ? (err.code || err.message) : String(err);
+    if (code !== "cancel") {
+      setStatus("Cast did not start (" + esc(code) + "). Check the screen is on, " +
+        "same Wi-Fi, and try again. If it keeps failing, tick <b>Force display</b>.", !!castSession);
+    }
+    throw err;
+  });
+}
+
+function castQueueFrom(start) {
+  if (!state.queue.length) {
+    setStatus("Queue is empty — add a bookmark to the queue first, or tap <b>Play</b> on one.", !!castSession);
+    return;
+  }
+  sentQueue = state.queue.slice();
+  sentIndex = start || 0;
+  castUrl(receiverUrl(sentQueue, sentIndex, $("loopChk").checked), "queue")
+    .then(renderQueue)
+    .catch(function () { sentQueue = null; renderQueue(); });
+}
+
+/* ---------- rendering ---------- */
+function allFolders() {
+  var seen = {}, out = [];
+  state.bookmarks.forEach(function (b) {
+    if (b.folder && !seen[b.folder]) { seen[b.folder] = 1; out.push(b.folder); }
+  });
+  return out.sort();
+}
+function allTags() {
+  var seen = {}, out = [];
+  state.bookmarks.forEach(function (b) {
+    (b.tags || []).forEach(function (t) { if (!seen[t]) { seen[t] = 1; out.push(t); } });
+  });
+  return out.sort();
+}
+
+function renderFilters() {
+  var sel = $("folderFilter"), cur = sel.value;
+  sel.innerHTML = '<option value="">All folders</option>' + allFolders().map(function (f) {
+    return '<option value="' + esc(f) + '">' + esc(f) + "</option>";
+  }).join("");
+  sel.value = cur;
+  $("folderList").innerHTML = allFolders().map(function (f) {
+    return '<option value="' + esc(f) + '">';
+  }).join("");
+  var tags = allTags();
+  if (activeTag && tags.indexOf(activeTag) < 0) activeTag = "";
+  $("tagChips").innerHTML = tags.map(function (t) {
+    return '<button type="button" class="chip' + (t === activeTag ? " sel" : "") +
+      '" data-tag="' + esc(t) + '">' + esc(t) + "</button>";
+  }).join("");
+  Array.prototype.forEach.call($("tagChips").children, function (chip) {
+    chip.addEventListener("click", function () {
+      activeTag = activeTag === chip.dataset.tag ? "" : chip.dataset.tag;
+      renderFilters(); renderCards();
+    });
+  });
+}
+
+function renderCards() {
+  var q = $("searchInput").value.trim().toLowerCase();
+  var folder = $("folderFilter").value;
+  var list = state.bookmarks.filter(function (b) {
+    if (folder && b.folder !== folder) return false;
+    if (activeTag && (b.tags || []).indexOf(activeTag) < 0) return false;
+    if (q) {
+      var hay = (b.title + " " + (b.folder || "") + " " + (b.tags || []).join(" ")).toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  $("noCards").style.display = list.length ? "none" : "block";
+  $("cards").innerHTML = list.map(function (b) {
+    var meta = [b.folder, (b.tags || []).map(function (t) { return "#" + t; }).join(" ")]
+      .filter(Boolean).join("  ·  ");
+    return '<article class="card">' +
+      '<img loading="lazy" alt="" src="https://i.ytimg.com/vi/' + esc(b.videoId) + '/hqdefault.jpg">' +
+      '<div class="cardBody"><div class="cardTitle">' + esc(b.title) + "</div>" +
+      (meta ? '<div class="meta">' + esc(meta) + "</div>" : "") +
+      '<div class="cardBtns">' +
+      '<button type="button" class="small primary" data-act="play" data-id="' + esc(b.id) + '">Play</button>' +
+      '<button type="button" class="small" data-act="queue" data-id="' + esc(b.id) + '">+ Queue</button>' +
+      '<button type="button" class="small ghost" data-act="edit" data-id="' + esc(b.id) + '">Edit</button>' +
+      '<button type="button" class="small ghost" data-act="del" data-id="' + esc(b.id) + '">Delete</button>' +
+      "</div></div></article>";
+  }).join("");
+  Array.prototype.forEach.call($("cards").querySelectorAll("button[data-act]"), function (btn) {
+    btn.addEventListener("click", function () { cardAction(btn.dataset.act, btn.dataset.id); });
+  });
+}
+
+function renderQueue() {
+  $("queueCount").textContent = state.queue.length ? "(" + state.queue.length + ")" : "";
+  $("queueEmpty").style.display = state.queue.length ? "none" : "block";
+  $("queueList").innerHTML = state.queue.map(function (it, i) {
+    var now = sentQueue && castSession && i === sentIndex &&
+      sentQueue[i] && sentQueue[i].videoId === it.videoId;
+    return '<li class="' + (now ? "now" : "") + '">' +
+      '<span class="qNum">' + (i + 1) + '</span>' +
+      '<span class="qTitle">' + esc(it.title) + (now ? ' <span class="meta">· on screen</span>' : "") + "</span>" +
+      '<span class="qBtns">' +
+      '<button type="button" data-q="play" data-i="' + i + '" title="Cast from here">&#9654;</button>' +
+      '<button type="button" data-q="up" data-i="' + i + '" title="Move up">&#8593;</button>' +
+      '<button type="button" data-q="down" data-i="' + i + '" title="Move down">&#8595;</button>' +
+      '<button type="button" data-q="del" data-i="' + i + '" title="Remove">&#10005;</button>' +
+      "</span></li>";
+  }).join("");
+  Array.prototype.forEach.call($("queueList").querySelectorAll("button[data-q]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var i = parseInt(btn.dataset.i, 10), act = btn.dataset.q;
+      if (act === "play") castQueueFrom(i);
+      else if (act === "del") { state.queue.splice(i, 1); saveState(); renderQueue(); }
+      else if (act === "up" && i > 0) {
+        var t = state.queue[i - 1]; state.queue[i - 1] = state.queue[i]; state.queue[i] = t;
+        saveState(); renderQueue();
+      } else if (act === "down" && i < state.queue.length - 1) {
+        var t2 = state.queue[i + 1]; state.queue[i + 1] = state.queue[i]; state.queue[i] = t2;
+        saveState(); renderQueue();
+      }
+    });
+  });
+}
+
+function renderAll() { renderFilters(); renderCards(); renderQueue(); }
+
+/* ---------- actions ---------- */
+function cardAction(act, id) {
+  var b = state.bookmarks.filter(function (x) { return x.id === id; })[0];
+  if (!b) return;
+  if (act === "queue") {
+    if (state.queue.length >= MAX_QUEUE) { setStatus("Queue is full (" + MAX_QUEUE + ").", !!castSession); return; }
+    state.queue.push({ videoId: b.videoId, title: b.title });
+    saveState(); renderQueue();
+    setStatus("Added to queue: <b>" + esc(b.title) + "</b> (" + state.queue.length + " in queue).", !!castSession);
+  } else if (act === "play") {
+    sentQueue = [{ videoId: b.videoId, title: b.title }];
+    sentIndex = 0;
+    castUrl(receiverUrl(sentQueue, 0, false), "<b>" + esc(b.title) + "</b>")
+      .then(renderQueue)
+      .catch(function () { sentQueue = null; renderQueue(); });
+  } else if (act === "edit") {
+    var title = prompt("Title", b.title); if (title === null) return;
+    var folder = prompt("Folder", b.folder || ""); if (folder === null) return;
+    var tags = prompt("Tags (comma separated)", (b.tags || []).join(", ")); if (tags === null) return;
+    b.title = title.trim() || b.title;
+    b.folder = folder.trim();
+    b.tags = tags.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+    saveState(); renderAll();
+  } else if (act === "del") {
+    if (!confirm("Delete bookmark?\n" + b.title)) return;
+    state.bookmarks = state.bookmarks.filter(function (x) { return x.id !== id; });
+    saveState(); renderAll();
+  }
+}
+
+$("addBtn").addEventListener("click", function () {
+  var videoId = parseVideoId($("urlInput").value);
+  if (!videoId) {
+    setStatus("That does not look like a YouTube video link. Paste a watch / shorts / youtu.be link.", !!castSession);
+    $("urlInput").focus();
+    return;
+  }
+  var existing = state.bookmarks.filter(function (b) { return b.videoId === videoId; })[0];
+  if (existing) {
+    setStatus("Already bookmarked: <b>" + esc(existing.title) + "</b>.", !!castSession);
+    return;
+  }
+  var b = {
+    id: uid(), videoId: videoId, title: videoId,
+    folder: $("folderInput").value.trim(),
+    tags: $("tagsInput").value.split(",").map(function (t) { return t.trim(); }).filter(Boolean)
+  };
+  state.bookmarks.unshift(b);
+  saveState(); renderAll();
+  $("urlInput").value = ""; $("tagsInput").value = "";
+  setStatus("Bookmark added. Fetching its title…", !!castSession);
+  fetchTitle(videoId, function (title) {
+    if (title) { b.title = title; saveState(); renderCards(); }
+    setStatus("Bookmark added: <b>" + esc(b.title) + "</b>.", !!castSession);
+  });
+});
+$("urlInput").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") $("addBtn").click();
+});
+
+$("castQueueBtn").addEventListener("click", function () { castQueueFrom(0); });
+$("nextBtn").addEventListener("click", function () {
+  if (!sentQueue) return;
+  var next = sentIndex + 1;
+  if (next >= sentQueue.length) {
+    if ($("loopChk").checked) next = 0;
+    else { setStatus("That was the last video in the queue.", true); return; }
+  }
+  sentIndex = next;
+  castUrl(receiverUrl(sentQueue, sentIndex, $("loopChk").checked), "queue")
+    .then(renderQueue).catch(function () {});
+});
+$("stopBtn").addEventListener("click", function () {
+  var ctx = castReady ? cast.framework.CastContext.getInstance() : null;
+  if (ctx) ctx.endCurrentSession(true);
+});
+$("weatherBtn").addEventListener("click", function () {
+  sentQueue = null;
+  castUrl(WEATHER_URL, "Weather &amp; Tools").then(renderQueue).catch(function () {});
+});
+$("previewBtn").addEventListener("click", function () {
+  if (!state.queue.length) { setStatus("Queue is empty — nothing to preview.", !!castSession); return; }
+  window.open(receiverUrl(state.queue, 0, $("loopChk").checked), "_blank");
+});
+$("clearQueueBtn").addEventListener("click", function () {
+  state.queue = []; saveState(); renderQueue();
+});
+$("searchInput").addEventListener("input", renderCards);
+$("folderFilter").addEventListener("change", renderCards);
+
+$("exportBtn").addEventListener("click", function () {
+  var blob = new Blob([JSON.stringify({ bookmarks: state.bookmarks }, null, 2)],
+    { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "youtube-helper-bookmarks.json";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+});
+$("importBtn").addEventListener("click", function () { $("importFile").click(); });
+$("importFile").addEventListener("change", function () {
+  var file = $("importFile").files[0];
+  if (!file) return;
+  file.text().then(function (text) {
+    var data = JSON.parse(text);
+    var incoming = Array.isArray(data) ? data : data.bookmarks;
+    if (!Array.isArray(incoming)) throw new Error("no bookmarks");
+    var have = {};
+    state.bookmarks.forEach(function (b) { have[b.videoId] = 1; });
+    var added = 0;
+    incoming.forEach(function (b) {
+      if (b && /^[A-Za-z0-9_-]{11}$/.test(b.videoId || "") && !have[b.videoId]) {
+        state.bookmarks.push({
+          id: uid(), videoId: b.videoId, title: String(b.title || b.videoId),
+          folder: String(b.folder || ""),
+          tags: Array.isArray(b.tags) ? b.tags.map(String) : []
+        });
+        have[b.videoId] = 1; added++;
+      }
+    });
+    saveState(); renderAll();
+    setStatus("Imported " + added + " new bookmark(s).", !!castSession);
+  }).catch(function () {
+    setStatus("Import failed — that file is not a YouTube Helper export.", !!castSession);
+  });
+  $("importFile").value = "";
+});
+
+renderAll();
+if (location.protocol === "file:") {
+  setStatus("Opened as a local file: bookmarks and Preview work, but casting needs the " +
+    "https GitHub Pages address (see README).", false);
+}
+</script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+</body>
+</html>

@@ -53,8 +53,8 @@
 <script>
 "use strict";
 /* Queue arrives in the URL hash: #q=<base64url JSON>
-   {items:[{id,title}], start:0, loop:false}
-   Manual test fallback: receiver.html?v=VIDEOID,VIDEOID2&start=0&loop=1 */
+   {items:[{id,title}], start:0, loop:false, startAt:seconds, rate:1}
+   Manual test fallback: receiver.html?v=VIDEOID,VIDEOID2&start=0&loop=1&t=90&rate=2 */
 function decodeQueue() {
   try {
     var m = location.hash.match(/[#&]q=([A-Za-z0-9\-_]+)/);
@@ -72,7 +72,9 @@ function decodeQueue() {
     return {
       items: v.split(",").filter(Boolean).map(function (id) { return { id: id.trim(), title: id.trim() }; }),
       start: parseInt(p.get("start") || "0", 10) || 0,
-      loop: p.get("loop") === "1"
+      loop: p.get("loop") === "1",
+      startAt: parseInt(p.get("t") || "0", 10) || 0,
+      rate: parseFloat(p.get("rate") || "1") || 1
     };
   }
   return null;
@@ -82,6 +84,9 @@ var queue = decodeQueue();
 var items = queue ? queue.items.filter(function (it) { return it && /^[A-Za-z0-9_-]{6,20}$/.test(it.id); }) : [];
 var index = queue ? Math.min(Math.max(queue.start || 0, 0), Math.max(items.length - 1, 0)) : 0;
 var loop = !!(queue && queue.loop);
+var startAt = queue ? Math.max(0, Math.floor(queue.startAt || 0)) : 0;
+var rate = queue && isFinite(queue.rate) && queue.rate > 0 ? queue.rate : 1;
+var firstLoad = true;
 var player = null, playerReady = false, overlayTimer = null, skipTimer = null, startedAt = 0;
 
 var $ = function (id) { return document.getElementById(id); };
@@ -99,22 +104,28 @@ function showOverlay() {
   $("ovTitle").textContent = it.title || it.id;
   var next = items[index + 1] || (loop ? items[0] : null);
   $("ovMeta").textContent = (index + 1) + " / " + items.length +
+    (rate !== 1 ? "   ·   " + rate + "x" : "") +
     (next && items.length > 1 ? "   ·   Next: " + (next.title || next.id) : "");
   $("overlay").classList.add("show");
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(function () { $("overlay").classList.remove("show"); }, 6000);
 }
 
+function applyRate() {
+  if (!playerReady) return;
+  try { player.setPlaybackRate(rate); } catch (e) {}
+}
+
 function tryPlayWithSound() {
   if (!playerReady) return;
-  try { player.unMute(); player.setVolume(100); player.playVideo(); } catch (e) {}
+  try { player.unMute(); player.setVolume(100); applyRate(); player.playVideo(); } catch (e) {}
   startedAt = Date.now();
   setTimeout(function () {
     if (!playerReady) return;
     var st;
     try { st = player.getPlayerState(); } catch (e) { st = -1; }
     if (st !== 1 && st !== 3) { /* not playing / buffering: autoplay was blocked */
-      try { player.mute(); player.playVideo(); } catch (e) {}
+      try { player.mute(); applyRate(); player.playVideo(); } catch (e) {}
       $("tapText").textContent = "Playing muted — tap screen for sound";
       $("tap").classList.add("show");
       setTimeout(function () {
@@ -131,7 +142,11 @@ function loadCurrent() {
   $("tap").classList.remove("show");
   showOverlay();
   if (playerReady) {
-    player.loadVideoById(items[index].id);
+    player.loadVideoById({
+      videoId: items[index].id,
+      startSeconds: firstLoad ? startAt : 0
+    });
+    firstLoad = false;
     tryPlayWithSound();
   }
 }
@@ -194,17 +209,19 @@ window.onYouTubeIframeAPIReady = function () {
     videoId: items[index].id,
     playerVars: {
       autoplay: 1, controls: 0, rel: 0, modestbranding: 1,
-      playsinline: 1, iv_load_policy: 3, fs: 0,
+      playsinline: 1, iv_load_policy: 3, fs: 0, start: startAt,
       origin: location.origin
     },
     events: {
       onReady: function () {
         playerReady = true;
+        firstLoad = false;
         showOverlay();
         tryPlayWithSound();
       },
       onStateChange: function (e) {
         if (e.data === YT.PlayerState.PLAYING) {
+          applyRate();
           /* If it is playing with sound, the tap card is not needed. */
           if (!player.isMuted()) $("tap").classList.remove("show");
         }

@@ -75,6 +75,12 @@
   .qBtns button { min-height: 40px; min-width: 42px; padding: 6px 10px; font-size: 15px; }
   .empty { color: var(--muted); font-size: 14px; line-height: 1.55; }
   .note { font-size: 13px; color: var(--muted); line-height: 1.55; margin-top: 10px; }
+  #pausedPanel { display: none; margin-top: 12px; padding: 12px;
+    border: 1px solid var(--good); border-radius: 12px; background: rgba(53,196,106,.10); }
+  #pausedPanel.show { display: block; }
+  #pausedTitle { font-size: 15px; font-weight: 700; line-height: 1.4; margin-bottom: 10px;
+    overflow-wrap: break-word; }
+  .seekBtns button { flex: 1 1 64px; }
   @media (max-width: 560px) {
     .cards { grid-template-columns: 1fr; }
     h1 { font-size: 21px; }
@@ -84,7 +90,7 @@
 <body>
 <main>
   <h1>YouTube Helper</h1>
-  <p class="sub">Free DashCast prototype — bookmarks, folders, tags and a queue,
+  <p class="sub">Free DashCast prototype v0.2 — bookmarks, folders, tags and a queue,
      cast to your Nest Hub / Chromecast with no US$5 registration.
      Open this page in <b>Chrome</b> on the same Wi-Fi as the screen.</p>
 
@@ -92,18 +98,62 @@
     <h2>Cast</h2>
     <div class="row">
       <button id="castQueueBtn" class="primary" type="button">Cast queue</button>
+      <button id="pauseBtn" type="button" disabled>Pause</button>
       <button id="nextBtn" type="button" disabled>Next</button>
       <button id="stopBtn" type="button" disabled>Stop</button>
       <button id="weatherBtn" class="blue" type="button">Cast Weather</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <div class="fieldWrap">
+        <label class="field" for="speedSel">Speed</label>
+        <select id="speedSel">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="1.75">1.75x</option>
+          <option value="2">2x</option>
+        </select>
+      </div>
+      <div class="fieldWrap">
+        <label class="field" for="startInput">Start at</label>
+        <input type="text" id="startInput" placeholder="0:00" inputmode="numeric" autocomplete="off">
+      </div>
+    </div>
     <div class="row" style="margin-top:6px">
       <label class="check"><input type="checkbox" id="loopChk"> Loop queue</label>
-      <label class="check"><input type="checkbox" id="forceChk"> Force display</label>
+      <label class="check"><input type="checkbox" id="forceChk" checked> Force display</label>
+    </div>
+    <div id="pausedPanel" aria-label="Paused playback">
+      <div id="pausedTitle">Paused</div>
+      <div class="row">
+        <div class="fieldWrap" style="flex:2 1 220px">
+          <label class="field" for="pausedItem">Video</label>
+          <select id="pausedItem"></select>
+        </div>
+        <div class="fieldWrap">
+          <label class="field" for="pausedPos">Position</label>
+          <input type="text" id="pausedPos" placeholder="0:00" inputmode="numeric" autocomplete="off">
+        </div>
+        <button id="resumeBtn" class="primary" type="button">Resume</button>
+        <button id="cancelPauseBtn" class="ghost" type="button">Cancel</button>
+      </div>
+      <div class="row seekBtns" style="margin-top:10px">
+        <button type="button" data-seek="-30">-30s</button>
+        <button type="button" data-seek="-10">-10s</button>
+        <button type="button" data-seek="10">+10s</button>
+        <button type="button" data-seek="30">+30s</button>
+        <button type="button" data-seek="60">+1m</button>
+      </div>
+      <p class="note">Position is estimated from elapsed time, so adjust it if ads or
+         buffering pushed it out. Speed above applies when you resume.</p>
     </div>
     <div id="status"><span class="dot" id="castDot"></span><span id="statusText">Checking for Cast…</span></div>
-    <p class="note">Try normal first. If the screen stays black or silent, stop the cast,
-       tick <b>Force display</b> and cast again — that hands the whole screen to the player page,
-       but then <b>Next</b> cannot reach it (stop and re-cast instead).</p>
+    <p class="note"><b>Force display</b> is on by default because it played 4K smoothly in testing.
+       Pause works by stopping the cast and remembering the estimated position;
+       Resume re-casts from the position and speed you set. In Force mode,
+       <b>Next</b> cannot reach the player, so use Pause/Resume or Stop and re-cast.</p>
   </section>
 
   <section aria-label="Queue">
@@ -164,9 +214,9 @@
       <button id="importBtn" type="button">Import bookmarks</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
     </div>
-    <p class="note">Prototype limits: phone control is cast / next-by-reload / stop only —
-       no pause, seek or volume from here yet (the screen's own volume still works).
-       Those come with the proper registered receiver.</p>
+    <p class="note">Prototype limits: Pause/Resume works by stopping and re-casting at an
+       estimated position, so it is not exact. Live pause, seek, speed and volume
+       during playback come with the proper registered receiver.</p>
   </section>
 </main>
 
@@ -187,8 +237,10 @@ function esc(s) {
 
 /* ---------- state ---------- */
 var state = loadState();
-var castReady = false, castSession = null, lastForce = false;
+var castReady = false, castSession = null, lastForce = true;
 var sentQueue = null, sentIndex = 0; /* what is on the screen now */
+var playback = null; /* {items,index,basePos,rate,startedAt,loop} for pause estimate */
+var pausedState = null; /* {items,index,pos,loop} while paused by re-cast */
 var activeTag = "";
 
 function seedBookmarks() {
@@ -229,14 +281,40 @@ function fetchTitle(videoId, done) {
     .catch(function () { done(null); });
 }
 
+/* ---------- time helpers ---------- */
+function parseTime(text) {
+  if (text == null) return 0;
+  text = String(text).trim();
+  if (!text) return 0;
+  if (/^\d+(\.\d+)?$/.test(text)) return Math.max(0, Math.floor(parseFloat(text)));
+  var parts = text.split(":").map(function (p) { return parseInt(p, 10); });
+  if (parts.some(function (p) { return isNaN(p) || p < 0; }) || parts.length > 3) return 0;
+  var secs = 0;
+  parts.forEach(function (p) { secs = secs * 60 + p; });
+  return secs;
+}
+function formatTime(total) {
+  total = Math.max(0, Math.floor(total || 0));
+  var h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  var mm = h ? String(m).padStart(2, "0") : String(m);
+  return (h ? h + ":" : "") + mm + ":" + String(s).padStart(2, "0");
+}
+function selectedRate() {
+  var r = parseFloat($("speedSel").value);
+  return isFinite(r) && r > 0 ? r : 1;
+}
+
 /* ---------- receiver URL ---------- */
-function receiverUrl(items, start, loop) {
+function receiverUrl(items, start, loop, opts) {
+  opts = opts || {};
   var payload = {
     items: items.slice(0, MAX_QUEUE).map(function (it) {
       return { id: it.videoId, title: String(it.title || it.videoId).slice(0, 80) };
     }),
     start: start || 0,
-    loop: !!loop
+    loop: !!loop,
+    startAt: Math.max(0, Math.floor(opts.startAt || 0)),
+    rate: opts.rate || 1
   };
   var json = JSON.stringify(payload);
   var b64 = btoa(unescape(encodeURIComponent(json)))
@@ -249,6 +327,7 @@ function setStatus(html, on) {
   $("statusText").innerHTML = html;
   $("castDot").className = "dot" + (on ? " on" : "");
   $("nextBtn").disabled = !(castSession && sentQueue && !lastForce);
+  $("pauseBtn").disabled = !(castSession && playback);
   $("stopBtn").disabled = !castSession;
 }
 
@@ -273,8 +352,13 @@ window["__onGCastApiAvailable"] = function (isAvailable) {
       var name = castSession ? castSession.getCastDevice().friendlyName : "screen";
       setStatus("Connected to <b>" + esc(name) + "</b>.", true);
     } else if (e.sessionState === S.SESSION_ENDED) {
-      castSession = null; sentQueue = null;
-      setStatus("Cast stopped. Ready to cast again.", false);
+      castSession = null; sentQueue = null; playback = null;
+      if (pausedState) {
+        setStatus("Paused at about <b>" + formatTime(pausedState.pos) + "</b>. " +
+          "Set position/speed, then tap <b>Resume</b>.", false);
+      } else {
+        setStatus("Cast stopped. Ready to cast again.", false);
+      }
       renderQueue();
     }
   });
@@ -316,16 +400,50 @@ function castUrl(url, label) {
   });
 }
 
+function beginPlayback(items, index, pos, rate, loop) {
+  sentQueue = items;
+  sentIndex = index;
+  playback = {
+    items: items, index: index, basePos: pos || 0,
+    rate: rate || 1, startedAt: Date.now(), loop: !!loop
+  };
+  pausedState = null;
+  $("pausedPanel").classList.remove("show");
+  renderQueue();
+  setStatus($("statusText").innerHTML, true);
+}
+
+function castItems(items, index, pos, rate, loop, label) {
+  return castUrl(receiverUrl(items, index, loop, { startAt: pos, rate: rate }), label)
+    .then(function () { beginPlayback(items, index, pos, rate, loop); })
+    .catch(function () { sentQueue = null; playback = null; renderQueue(); });
+}
+
 function castQueueFrom(start) {
   if (!state.queue.length) {
     setStatus("Queue is empty — add a bookmark to the queue first, or tap <b>Play</b> on one.", !!castSession);
     return;
   }
-  sentQueue = state.queue.slice();
-  sentIndex = start || 0;
-  castUrl(receiverUrl(sentQueue, sentIndex, $("loopChk").checked), "queue")
-    .then(renderQueue)
-    .catch(function () { sentQueue = null; renderQueue(); });
+  castItems(state.queue.slice(), start || 0,
+    parseTime($("startInput").value), selectedRate(), $("loopChk").checked, "queue");
+}
+
+function estimatedPosition() {
+  if (!playback) return 0;
+  var elapsed = Math.max(0, (Date.now() - playback.startedAt) / 1000);
+  return Math.floor(playback.basePos + elapsed * playback.rate);
+}
+
+function showPaused() {
+  if (!pausedState) return;
+  var it = pausedState.items[pausedState.index];
+  $("pausedTitle").textContent = "Paused: " + (it ? it.title : "video");
+  $("pausedItem").innerHTML = pausedState.items.map(function (item, i) {
+    return '<option value="' + i + '">' + (i + 1) + ". " + esc(item.title) + "</option>";
+  }).join("");
+  $("pausedItem").value = String(pausedState.index);
+  $("pausedPos").value = formatTime(pausedState.pos);
+  $("pausedPanel").classList.add("show");
 }
 
 /* ---------- rendering ---------- */
@@ -443,11 +561,9 @@ function cardAction(act, id) {
     saveState(); renderQueue();
     setStatus("Added to queue: <b>" + esc(b.title) + "</b> (" + state.queue.length + " in queue).", !!castSession);
   } else if (act === "play") {
-    sentQueue = [{ videoId: b.videoId, title: b.title }];
-    sentIndex = 0;
-    castUrl(receiverUrl(sentQueue, 0, false), "<b>" + esc(b.title) + "</b>")
-      .then(renderQueue)
-      .catch(function () { sentQueue = null; renderQueue(); });
+    castItems([{ videoId: b.videoId, title: b.title }], 0,
+      parseTime($("startInput").value), selectedRate(), false,
+      "<b>" + esc(b.title) + "</b>");
   } else if (act === "edit") {
     var title = prompt("Title", b.title); if (title === null) return;
     var folder = prompt("Folder", b.folder || ""); if (folder === null) return;
@@ -494,6 +610,39 @@ $("urlInput").addEventListener("keydown", function (e) {
 });
 
 $("castQueueBtn").addEventListener("click", function () { castQueueFrom(0); });
+$("pauseBtn").addEventListener("click", function () {
+  if (!playback || !castSession) return;
+  pausedState = {
+    items: playback.items, index: playback.index,
+    pos: estimatedPosition(), loop: playback.loop
+  };
+  showPaused();
+  var ctx = cast.framework.CastContext.getInstance();
+  ctx.endCurrentSession(true);
+  setStatus("Paused at about <b>" + formatTime(pausedState.pos) + "</b>. " +
+    "Set position/speed, then tap <b>Resume</b>.", false);
+});
+$("resumeBtn").addEventListener("click", function () {
+  if (!pausedState) return;
+  $("forceChk").checked = true;
+  var p = pausedState;
+  var index = parseInt($("pausedItem").value, 10);
+  if (isNaN(index) || index < 0 || index >= p.items.length) index = p.index;
+  castItems(p.items, index, parseTime($("pausedPos").value),
+    selectedRate(), p.loop, "queue");
+});
+$("cancelPauseBtn").addEventListener("click", function () {
+  pausedState = null;
+  $("pausedPanel").classList.remove("show");
+  setStatus("Paused playback cancelled. Ready to cast again.", false);
+});
+Array.prototype.forEach.call(document.querySelectorAll("button[data-seek]"), function (btn) {
+  btn.addEventListener("click", function () {
+    var pos = Math.max(0, parseTime($("pausedPos").value) + parseInt(btn.dataset.seek, 10));
+    $("pausedPos").value = formatTime(pos);
+    if (pausedState) pausedState.pos = pos;
+  });
+});
 $("nextBtn").addEventListener("click", function () {
   if (!sentQueue) return;
   var next = sentIndex + 1;
@@ -501,21 +650,23 @@ $("nextBtn").addEventListener("click", function () {
     if ($("loopChk").checked) next = 0;
     else { setStatus("That was the last video in the queue.", true); return; }
   }
-  sentIndex = next;
-  castUrl(receiverUrl(sentQueue, sentIndex, $("loopChk").checked), "queue")
-    .then(renderQueue).catch(function () {});
+  castItems(sentQueue, next, 0, selectedRate(), $("loopChk").checked, "queue");
 });
 $("stopBtn").addEventListener("click", function () {
+  pausedState = null; playback = null;
+  $("pausedPanel").classList.remove("show");
   var ctx = castReady ? cast.framework.CastContext.getInstance() : null;
   if (ctx) ctx.endCurrentSession(true);
 });
 $("weatherBtn").addEventListener("click", function () {
-  sentQueue = null;
+  sentQueue = null; playback = null; pausedState = null;
+  $("pausedPanel").classList.remove("show");
   castUrl(WEATHER_URL, "Weather &amp; Tools").then(renderQueue).catch(function () {});
 });
 $("previewBtn").addEventListener("click", function () {
   if (!state.queue.length) { setStatus("Queue is empty — nothing to preview.", !!castSession); return; }
-  window.open(receiverUrl(state.queue, 0, $("loopChk").checked), "_blank");
+  window.open(receiverUrl(state.queue, 0, $("loopChk").checked,
+    { startAt: parseTime($("startInput").value), rate: selectedRate() }), "_blank");
 });
 $("clearQueueBtn").addEventListener("click", function () {
   state.queue = []; saveState(); renderQueue();

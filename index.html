@@ -90,7 +90,7 @@
 <body>
 <main>
   <h1>YouTube Helper</h1>
-  <p class="sub">Free DashCast prototype v0.2 — bookmarks, folders, tags and a queue,
+  <p class="sub">Free DashCast prototype v0.2.1 — bookmarks, folders, tags and a queue,
      cast to your Nest Hub / Chromecast with no US$5 registration.
      Open this page in <b>Chrome</b> on the same Wi-Fi as the screen.</p>
 
@@ -114,6 +114,15 @@
           <option value="1.5">1.5x</option>
           <option value="1.75">1.75x</option>
           <option value="2">2x</option>
+        </select>
+      </div>
+      <div class="fieldWrap">
+        <label class="field" for="qualitySel">Quality</label>
+        <select id="qualitySel">
+          <option value="auto" selected>Auto smooth</option>
+          <option value="1080">Smooth 1080</option>
+          <option value="720">Smooth 720</option>
+          <option value="full">Full quality</option>
         </select>
       </div>
       <div class="fieldWrap">
@@ -152,7 +161,9 @@
     <div id="status"><span class="dot" id="castDot"></span><span id="statusText">Checking for Cast…</span></div>
     <p class="note"><b>Force display</b> is on by default because it played 4K smoothly in testing.
        Pause works by stopping the cast and remembering the estimated position;
-       Resume re-casts from the position and speed you set. In Force mode,
+       Resume re-casts from the position and speed you set. <b>Auto smooth</b>
+       renders at 1080p for 1.5x–1.75x and 720p for 2x, scaled to fill the TV,
+       to stop high-speed 4K stutter. In Force mode,
        <b>Next</b> cannot reach the player, so use Pause/Resume or Stop and re-cast.</p>
   </section>
 
@@ -303,6 +314,14 @@ function selectedRate() {
   var r = parseFloat($("speedSel").value);
   return isFinite(r) && r > 0 ? r : 1;
 }
+function selectedQuality(rate) {
+  var q = $("qualitySel").value;
+  if (q === "1080" || q === "720") return parseInt(q, 10);
+  if (q === "full") return 0;
+  if (rate >= 2) return 720;
+  if (rate >= 1.5) return 1080;
+  return 0;
+}
 
 /* ---------- receiver URL ---------- */
 function receiverUrl(items, start, loop, opts) {
@@ -314,7 +333,8 @@ function receiverUrl(items, start, loop, opts) {
     start: start || 0,
     loop: !!loop,
     startAt: Math.max(0, Math.floor(opts.startAt || 0)),
-    rate: opts.rate || 1
+    rate: opts.rate || 1,
+    quality: opts.quality || 0
   };
   var json = JSON.stringify(payload);
   var b64 = btoa(unescape(encodeURIComponent(json)))
@@ -414,7 +434,8 @@ function beginPlayback(items, index, pos, rate, loop) {
 }
 
 function castItems(items, index, pos, rate, loop, label) {
-  return castUrl(receiverUrl(items, index, loop, { startAt: pos, rate: rate }), label)
+  return castUrl(receiverUrl(items, index, loop,
+      { startAt: pos, rate: rate, quality: selectedQuality(rate) }), label)
     .then(function () { beginPlayback(items, index, pos, rate, loop); })
     .catch(function () { sentQueue = null; playback = null; renderQueue(); });
 }
@@ -666,7 +687,8 @@ $("weatherBtn").addEventListener("click", function () {
 $("previewBtn").addEventListener("click", function () {
   if (!state.queue.length) { setStatus("Queue is empty — nothing to preview.", !!castSession); return; }
   window.open(receiverUrl(state.queue, 0, $("loopChk").checked,
-    { startAt: parseTime($("startInput").value), rate: selectedRate() }), "_blank");
+    { startAt: parseTime($("startInput").value), rate: selectedRate(),
+      quality: selectedQuality(selectedRate()) }), "_blank");
 });
 $("clearQueueBtn").addEventListener("click", function () {
   state.queue = []; saveState(); renderQueue();

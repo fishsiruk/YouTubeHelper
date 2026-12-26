@@ -8,8 +8,10 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #000; color: #fff;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
-  #playerWrap { position: fixed; inset: 0; }
-  #playerWrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+  #playerWrap { position: fixed; inset: 0; overflow: hidden; background: #000; }
+  #playerScale { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    transform-origin: 0 0; }
+  #playerScale iframe { width: 100%; height: 100%; border: 0; display: block; }
   #overlay { position: fixed; left: 0; right: 0; top: 0; padding: 3.5vmin 4vmin;
     background: linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,0));
     opacity: 0; transition: opacity .45s ease; pointer-events: none; }
@@ -36,7 +38,7 @@
 </style>
 </head>
 <body>
-<div id="playerWrap"><div id="player"></div></div>
+<div id="playerWrap"><div id="playerScale"><div id="player"></div></div></div>
 
 <div id="overlay">
   <div id="ovTitle"></div>
@@ -53,8 +55,8 @@
 <script>
 "use strict";
 /* Queue arrives in the URL hash: #q=<base64url JSON>
-   {items:[{id,title}], start:0, loop:false, startAt:seconds, rate:1}
-   Manual test fallback: receiver.html?v=VIDEOID,VIDEOID2&start=0&loop=1&t=90&rate=2 */
+   {items:[{id,title}], start:0, loop:false, startAt:seconds, rate:1, quality:720}
+   Manual test fallback: receiver.html?v=VIDEOID,VIDEOID2&start=0&loop=1&t=90&rate=2&quality=720 */
 function decodeQueue() {
   try {
     var m = location.hash.match(/[#&]q=([A-Za-z0-9\-_]+)/);
@@ -74,7 +76,8 @@ function decodeQueue() {
       start: parseInt(p.get("start") || "0", 10) || 0,
       loop: p.get("loop") === "1",
       startAt: parseInt(p.get("t") || "0", 10) || 0,
-      rate: parseFloat(p.get("rate") || "1") || 1
+      rate: parseFloat(p.get("rate") || "1") || 1,
+      quality: parseInt(p.get("quality") || "0", 10) || 0
     };
   }
   return null;
@@ -86,6 +89,7 @@ var index = queue ? Math.min(Math.max(queue.start || 0, 0), Math.max(items.lengt
 var loop = !!(queue && queue.loop);
 var startAt = queue ? Math.max(0, Math.floor(queue.startAt || 0)) : 0;
 var rate = queue && isFinite(queue.rate) && queue.rate > 0 ? queue.rate : 1;
+var quality = queue && (queue.quality === 720 || queue.quality === 1080) ? queue.quality : 0;
 var firstLoad = true;
 var player = null, playerReady = false, overlayTimer = null, skipTimer = null, startedAt = 0;
 
@@ -105,11 +109,29 @@ function showOverlay() {
   var next = items[index + 1] || (loop ? items[0] : null);
   $("ovMeta").textContent = (index + 1) + " / " + items.length +
     (rate !== 1 ? "   ·   " + rate + "x" : "") +
+    (quality ? "   ·   Smooth " + quality : "") +
     (next && items.length > 1 ? "   ·   Next: " + (next.title || next.id) : "");
   $("overlay").classList.add("show");
   clearTimeout(overlayTimer);
   overlayTimer = setTimeout(function () { $("overlay").classList.remove("show"); }, 6000);
 }
+
+function fitPlayer() {
+  var box = $("playerScale");
+  if (!quality) {
+    box.style.width = "100%"; box.style.height = "100%";
+    box.style.left = "0"; box.style.top = "0"; box.style.transform = "none";
+    return;
+  }
+  var w = Math.round(quality * 16 / 9), h = quality;
+  var scale = Math.min(window.innerWidth / w, window.innerHeight / h);
+  box.style.width = w + "px"; box.style.height = h + "px";
+  box.style.left = Math.max(0, (window.innerWidth - w * scale) / 2) + "px";
+  box.style.top = Math.max(0, (window.innerHeight - h * scale) / 2) + "px";
+  box.style.transform = "scale(" + scale + ")";
+}
+window.addEventListener("resize", fitPlayer);
+fitPlayer();
 
 function applyRate() {
   if (!playerReady) return;
@@ -205,7 +227,8 @@ if (!items.length) {
 
 window.onYouTubeIframeAPIReady = function () {
   player = new YT.Player("player", {
-    width: "100%", height: "100%",
+    width: quality ? Math.round(quality * 16 / 9) : "100%",
+    height: quality || "100%",
     videoId: items[index].id,
     playerVars: {
       autoplay: 1, controls: 0, rel: 0, modestbranding: 1,

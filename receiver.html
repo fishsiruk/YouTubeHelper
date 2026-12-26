@@ -19,13 +19,15 @@
   #ovTitle { font-size: clamp(18px, 3.4vmin, 40px); font-weight: 650; line-height: 1.25;
     overflow-wrap: break-word; }
   #ovMeta { margin-top: .6vmin; font-size: clamp(13px, 2.1vmin, 24px); color: #cfd8e3; }
-  #tap { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-    background: rgba(0,0,0,.45); cursor: pointer; z-index: 5; }
+  #tap { position: fixed; left: 0; right: 0; bottom: 4vmin; display: none;
+    align-items: center; justify-content: center; cursor: pointer; z-index: 5;
+    pointer-events: none; }
   #tap.show { display: flex; }
-  #tapCard { text-align: center; padding: 4vmin 6vmin; border-radius: 3vmin;
-    background: rgba(20,26,38,.88); border: 1px solid rgba(255,255,255,.22);
-    font-size: clamp(17px, 3vmin, 34px); line-height: 1.45; max-width: 86vw; }
-  #tapCard .big { font-size: clamp(30px, 6vmin, 64px); line-height: 1.1; }
+  #tapCard { display: flex; align-items: center; gap: 2vmin; text-align: center;
+    padding: 2vmin 4vmin; border-radius: 999px;
+    background: rgba(20,26,38,.9); border: 1px solid rgba(255,255,255,.22);
+    font-size: clamp(16px, 2.6vmin, 30px); line-height: 1.3; max-width: 92vw; }
+  #tapCard .big { font-size: clamp(22px, 4vmin, 44px); line-height: 1; }
   #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     text-align: center; padding: 6vmin; z-index: 4;
     background: radial-gradient(120% 120% at 50% 0%, #1c2b45 0%, #070b14 70%); }
@@ -93,6 +95,7 @@ var quality = queue && (queue.quality === 720 || queue.quality === 1080) ? queue
 var firstLoad = true;
 var player = null, playerReady = false, overlayTimer = null, skipTimer = null, startedAt = 0;
 var soundTimers = [], soundAttempt = 0;
+var soundUnlocked = false, userPaused = false, lastSoundPromptAt = 0;
 
 var $ = function (id) { return document.getElementById(id); };
 
@@ -144,39 +147,66 @@ function clearSoundTimers() {
   soundTimers = [];
 }
 
-function showSoundCard(playingMuted) {
+function showSoundCard(playingMuted, force) {
+  var now = Date.now();
+  /* After one remote OK, do not keep nagging. Silent retries continue in
+     the background; only show the small prompt again after two minutes. */
+  if (!force && soundUnlocked && now - lastSoundPromptAt < 120000) return;
+  lastSoundPromptAt = now;
   $("tapText").textContent = playingMuted
-    ? "Playing muted — press OK on the remote for sound"
-    : "Press OK on the remote to play with sound";
+    ? "Playing muted — press OK once for sound"
+    : "Press OK once to play with sound";
   $("tap").classList.add("show");
   try { $("tap").focus({ preventScroll: true }); } catch (e) { try { $("tap").focus(); } catch (e2) {} }
+}
+
+function hideSoundCard() {
+  $("tap").classList.remove("show");
 }
 
 function playerState() {
   try { return player.getPlayerState(); } catch (e) { return -1; }
 }
 
-function unmuteAndPlay() {
+function playerMuted() {
+  try { return !!player.isMuted(); } catch (e) { return false; }
+}
+
+function forceSound() {
   if (!playerReady) return;
+  try { player.unMute(); player.setVolume(100); applyRate(); } catch (e) {}
+}
+
+function scheduleSoundRetries(attempt) {
+  [400, 1200, 2500, 5000, 9000].forEach(function (delay) {
+    soundTimers.push(setTimeout(function () {
+      if (!playerReady || attempt !== soundAttempt || userPaused) return;
+      var st = playerState();
+      if (st === 1 || st === 3) {
+        if (playerMuted()) forceSound();
+        else hideSoundCard();
+      } else if (soundUnlocked) {
+        forceSound();
+        try { player.playVideo(); } catch (e) {}
+      }
+    }, delay));
+  });
+}
+
+function unmuteAndPlay(fromUser) {
+  if (!playerReady) return;
+  if (fromUser) {
+    soundUnlocked = true;
+    userPaused = false;
+    lastSoundPromptAt = Date.now();
+    hideSoundCard();
+  }
   clearSoundTimers();
   soundAttempt++;
-  try { player.unMute(); player.setVolume(100); applyRate(); player.playVideo(); } catch (e) {}
-  /* Keep the card until playback is confirmed unmuted. If the browser
-     refuses sound, return to muted playback instead of leaving it paused. */
   var attempt = soundAttempt;
-  soundTimers.push(setTimeout(function () {
-    if (!playerReady || attempt !== soundAttempt) return;
-    var st = playerState(), muted = true;
-    try { muted = player.isMuted(); } catch (e) {}
-    if ((st === 1 || st === 3) && !muted) {
-      $("tap").classList.remove("show");
-    } else if (st !== 1 && st !== 3) {
-      try { player.mute(); applyRate(); player.playVideo(); } catch (e) {}
-      showSoundCard(true);
-    } else {
-      showSoundCard(true);
-    }
-  }, 1800));
+  forceSound();
+  try { player.playVideo(); } catch (e) {}
+  scheduleSoundRetries(attempt);
 }
 
 function tryPlayWithSound() {
@@ -184,41 +214,44 @@ function tryPlayWithSound() {
   clearSoundTimers();
   soundAttempt++;
   var attempt = soundAttempt;
-  try { player.unMute(); player.setVolume(100); applyRate(); player.playVideo(); } catch (e) {}
+  userPaused = false;
+  forceSound();
+  try { player.playVideo(); } catch (e) {}
   startedAt = Date.now();
-
-  /* Give slow starts and ads time before deciding autoplay was blocked.
-     Retry unmuting while it buffers/plays; some Cast webviews only accept
-     it after playback has actually begun. */
-  [1500, 3500, 6000].forEach(function (delay) {
-    soundTimers.push(setTimeout(function () {
-      if (!playerReady || attempt !== soundAttempt) return;
-      var st = playerState(), muted = false;
-      try { muted = player.isMuted(); } catch (e) {}
-      if ((st === 1 || st === 3) && !muted) {
-        $("tap").classList.remove("show");
-      } else if (st === 1 || st === 3) {
-        try { player.unMute(); player.setVolume(100); } catch (e) {}
-      }
-    }, delay));
-  });
+  scheduleSoundRetries(attempt);
 
   soundTimers.push(setTimeout(function () {
-    if (!playerReady || attempt !== soundAttempt) return;
-    var st = playerState(), muted = false;
-    try { muted = player.isMuted(); } catch (e) {}
-    if ((st === 1 || st === 3) && !muted) {
-      $("tap").classList.remove("show");
+    if (!playerReady || attempt !== soundAttempt || userPaused) return;
+    var st = playerState();
+    if ((st === 1 || st === 3) && !playerMuted()) {
+      hideSoundCard();
       return;
     }
-    if (st !== 1 && st !== 3) {
-      /* Autoplay with sound was blocked: keep the picture moving muted,
-         but make the remote OK button able to restore sound. */
+    if (st !== 1 && st !== 3 && !soundUnlocked) {
+      /* First cast only: keep picture moving muted until one remote OK.
+         After that OK, soundUnlocked stays true for the whole queue and
+         the watchdog keeps restoring sound without repeated prompts. */
       try { player.mute(); applyRate(); player.playVideo(); } catch (e) {}
+      showSoundCard(true, true);
+    } else if (playerMuted()) {
+      forceSound();
+      showSoundCard(true, false);
     }
-    showSoundCard(true);
   }, 8000));
 }
+
+/* Watchdog: YouTube/DashCast can re-mute after ads, buffering or the next
+   queue item. Restore sound silently instead of asking for frequent clicks. */
+setInterval(function () {
+  if (!playerReady || userPaused) return;
+  var st = playerState();
+  if ((st === 1 || st === 3) && playerMuted()) {
+    forceSound();
+    if (soundUnlocked) hideSoundCard();
+  } else if ((st === 1 || st === 3) && !playerMuted()) {
+    hideSoundCard();
+  }
+}, 2000);
 
 function loadCurrent() {
   clearTimeout(skipTimer);
@@ -254,9 +287,11 @@ function advance(step) {
 }
 
 ["click", "touchend", "pointerdown"].forEach(function (type) {
-  $("tap").addEventListener(type, function (e) {
-    e.preventDefault();
-    unmuteAndPlay();
+  document.addEventListener(type, function (e) {
+    if ($("tap").classList.contains("show")) {
+      e.preventDefault();
+      unmuteAndPlay(true);
+    }
   });
 });
 
@@ -272,14 +307,15 @@ document.addEventListener("keydown", function (e) {
 
   if (soundCardShown && (isOk || isPlay || isVolume || key === " " || key === "k")) {
     e.preventDefault();
-    unmuteAndPlay();
+    unmuteAndPlay(true);
   } else if (key === " " || key === "k" || isPlay) {
     e.preventDefault();
     var st = playerState();
-    if (st === 1) player.pauseVideo(); else unmuteAndPlay();
-  } else if (isOk) {
+    if (st === 1) { userPaused = true; player.pauseVideo(); }
+    else unmuteAndPlay(true);
+  } else if (isOk || isVolume) {
     e.preventDefault();
-    unmuteAndPlay();
+    unmuteAndPlay(true);
   } else if (key === "ArrowRight" || key === "n" || key === "MediaTrackNext") advance(1);
   else if (key === "ArrowLeft" || key === "p" || key === "MediaTrackPrevious") advance(-1);
 });
@@ -323,12 +359,19 @@ window.onYouTubeIframeAPIReady = function () {
         tryPlayWithSound();
       },
       onStateChange: function (e) {
-        if (e.data === YT.PlayerState.PLAYING) {
+        if (e.data === YT.PlayerState.PLAYING || e.data === YT.PlayerState.BUFFERING) {
           applyRate();
-          /* If it is playing with sound, the sound card is not needed. */
-          try {
-            if (!player.isMuted()) $("tap").classList.remove("show");
-          } catch (err) {}
+          if (playerMuted()) {
+            forceSound();
+            if (soundUnlocked) hideSoundCard();
+          } else {
+            hideSoundCard();
+          }
+        }
+        if (e.data === YT.PlayerState.PAUSED && soundUnlocked && !userPaused) {
+          setTimeout(function () {
+            if (playerReady && !userPaused && playerState() === 2) unmuteAndPlay(false);
+          }, 900);
         }
         if (e.data === YT.PlayerState.ENDED) advance(1);
       },
